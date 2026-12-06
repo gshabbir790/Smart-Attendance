@@ -1,0 +1,34 @@
+name: smart_attendance
+description: "Smart Attendance - حاضری، ٹیسٹ، رزلٹ اور والدین کو رپورٹ"
+publish_to: 'none'
+version: 1.1.0+2
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  share_plus: ^10.1.2
+  path_provider: ^2.1.4
+  url_launcher: ^6.3.1
+  file_picker: ^8.1.2
+  excel: ^4.0.6
+  pdf: ^3.11.1
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  min_sdk_android: 21
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/icon.png
+    - assets/students.json
+    - assets/photos/

@@ -1,0 +1,239 @@
+name: Build Smart Attendance APK
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+    paths-ignore:
+      - '**/*.md'
+      - '.github/workflows/cleanup-queue.yml'
+  workflow_dispatch:
+
+# نئی push آنے پر پرانی چلتی/قطار والی runs خود بخود cancel ہو جائیں
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ARM64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      # 1. کوڈ ڈاؤن لوڈ
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      # 2. Java
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 3. Flutter
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # 4. نیا Android پروجیکٹ بنانا اور اپنی فائلیں لگانا
+      - name: Generate Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          flutter create \
+            --platforms=android \
+            --org com.gsabbir \
+            --project-name smart_attendance \
+            --no-pub \
+            /tmp/attendance-scaffold
+
+          rm -rf android
+          cp -R /tmp/attendance-scaffold/android ./android
+
+          cp android_overrides/AndroidManifest.xml \
+            android/app/src/main/AndroidManifest.xml
+
+          # MainActivity (PDF اور فائلیں Downloads میں محفوظ کرنا) اور App (کریش لاگ)
+          MAIN_KT="$(find android/app/src/main -name MainActivity.kt | head -n 1)"
+          test -n "$MAIN_KT"
+          PKG="$(grep -m1 '^package ' "$MAIN_KT" | sed 's/^package //' | tr -d '\r ')"
+          test -n "$PKG"
+          sed "s/__PKG__/${PKG}/" android_overrides/MainActivity.kt.tpl > "$MAIN_KT"
+          APP_KT="$(dirname "$MAIN_KT")/App.kt"
+          sed "s/__PKG__/${PKG}/" android_overrides/App.kt.tpl > "$APP_KT"
+
+          # مستقل سائننگ کلید: ہر بلڈ پر ایک ہی سرٹیفکیٹ، اس لیے اپ ڈیٹ پرانی ایپ پر انسٹال ہوتی ہے
+          cp ci/debug.keystore android/app/release.keystore
+          if [ -f android/app/build.gradle.kts ]; then
+            {
+              echo ''
+              echo 'android {'
+              echo '    signingConfigs {'
+              echo '        create("fixed") {'
+              echo '            storeFile = file("release.keystore")'
+              echo '            storePassword = "android"'
+              echo '            keyAlias = "androiddebugkey"'
+              echo '            keyPassword = "android"'
+              echo '        }'
+              echo '    }'
+              echo '    buildTypes {'
+              echo '        getByName("release") {'
+              echo '            signingConfig = signingConfigs.getByName("fixed")'
+              echo '        }'
+              echo '    }'
+              echo '}'
+            } >> android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            {
+              echo ''
+              echo 'android {'
+              echo '    signingConfigs {'
+              echo '        fixed {'
+              echo "            storeFile file('release.keystore')"
+              echo "            storePassword 'android'"
+              echo "            keyAlias 'androiddebugkey'"
+              echo "            keyPassword 'android'"
+              echo '        }'
+              echo '    }'
+              echo '    buildTypes {'
+              echo '        release {'
+              echo '            signingConfig signingConfigs.fixed'
+              echo '        }'
+              echo '    }'
+              echo '}'
+            } >> android/app/build.gradle
+          else
+            echo "ERROR: android/app/build.gradle(.kts) not found"
+            exit 1
+          fi
+
+      # 5. Android SDK 36
+      - name: Install Android SDK Platform 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36"
+
+      # 6. سائننگ کلید (debug keystore)
+      - name: Configure signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          test -f ci/debug.keystore
+          cp ci/debug.keystore "$HOME/.android/debug.keystore"
+
+      # 7. Flutter پیکجز
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      # 8. FIX: پرانے پلگ اِن کا compileSdk (36 سے کم) سب 36 کرنا
+      - name: Fix plugins compileSdk 36
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          pub_cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          pat = re.compile(r"(?m)^(\s*compileSdk(?:Version)?\s*=?\s*)(\d+)(.*)$")
+
+          def fix(m):
+              return m.group(1) + ("36" if int(m.group(2)) < 36 else m.group(2)) + m.group(3)
+
+          changed = []
+          for gradle in pub_cache.glob("*/android/build.gradle*"):
+              text = gradle.read_text(encoding="utf-8")
+              new = pat.sub(fix, text)
+              if new != text:
+                  gradle.write_text(new, encoding="utf-8")
+                  changed.append(gradle.parent.parent.name)
+
+          print("Updated plugins:", ", ".join(sorted(changed)) or "none needed")
+          PY
+
+      # 9. Dart analysis (صرف معلوماتی؛ بلڈ نہیں روکتا)
+      - name: Analyze Dart code
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log
+          exit 0
+
+      # 10. لانچر آئیکن
+      - name: Generate app icon
+        run: dart run flutter_launcher_icons
+
+      # 11. lint-vital بند (JDK 17 پر نئے پلگ اِن کے ساتھ کریش کرتا ہے)
+      - name: Disable Android lint-vital
+        run: |
+          mkdir -p ~/.gradle/init.d
+          {
+            echo 'allprojects {'
+            echo '  tasks.configureEach { t ->'
+            echo '    if (t.name.startsWith("lintVital") || t.name.startsWith("lintAnalyze")) {'
+            echo '      t.enabled = false'
+            echo '    }'
+            echo '  }'
+            echo '}'
+          } > ~/.gradle/init.d/no-lint.gradle
+
+      # 12. ایک ARM64 APK
+      - name: Build ARM64 APK
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build apk --release \
+            --target-platform android-arm64 \
+            2>&1 | tee build.log
+
+      # 13. APK کا نام
+      - name: Prepare APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp build/app/outputs/flutter-apk/app-release.apk artifacts/Smart-Attendance.apk
+          ls -lh artifacts/Smart-Attendance.apk
+
+      # 14. APK اپ لوڈ (Actions → Artifacts سے ڈاؤن لوڈ)
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smart-Attendance-APK
+          path: artifacts/Smart-Attendance.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # 15. ناکامی پر لاگ
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smart-Attendance-Build-Logs
+          path: |
+            build.log
+            analyze.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # 16. Tag (v1.0.0 وغیرہ) پر GitHub Release
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/Smart-Attendance.apk
