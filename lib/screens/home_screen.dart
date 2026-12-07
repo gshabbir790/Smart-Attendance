@@ -11,6 +11,7 @@ import '../utils/dates.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import 'send_screen.dart';
+import 'subject_attendance_screen.dart';
 import 'settings_screen.dart';
 import 'student_detail_screen.dart';
 
@@ -147,6 +148,8 @@ class HomeScreen extends StatelessWidget {
                     _action(context, Icons.edit_note_rounded, S.t('New test', 'نیا ٹیسٹ'), AppColors.indigo, () => onGo(2)),
                     _action(context, Icons.insights_rounded, S.t('Reports', 'رپورٹس'), AppColors.teal, () => onGo(3)),
                     _action(context, Icons.groups_rounded, S.t('Students', 'طلبہ'), AppColors.leave, () => onGo(4)),
+                    _action(context, Icons.menu_book_rounded, S.t('Subject attendance', 'سبجیکٹ وائز حاضری'), AppColors.absent,
+                        () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SubjectAttendanceScreen()))),
                   ],
                 ),
                 if (last.isNotEmpty) ...[

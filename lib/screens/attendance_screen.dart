@@ -177,6 +177,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ),
           body: Column(children: [
             _dateBar(context),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const SubjectAttendanceScreen()),
+                  ),
+                  icon: const Icon(Icons.menu_book_rounded),
+                  label: Text(S.t('Subject-wise attendance (period / subject)', 'سبجیکٹ وائز حاضری (پیریڈ / مضمون)')),
+                ),
+              ),
+            ),
             _summary(context, p, a, l, list.length, marked),
             _controls(context),
             Expanded(child: _cardMode ? _cards(context, list) : _listView(context, list)),
