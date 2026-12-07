@@ -1,5 +1,6 @@
 import 'dart:io';
-import 'package:excel/excel.dart';
+import 'package:excel/excel.dart' hide TextSpan;
+import 'package:excel/excel.dart' as xl show TextSpan;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -143,9 +144,9 @@ Future<int> importStudentsFromExcel(BuildContext context) async {
     if (workbook.tables.isEmpty) throw Exception('No worksheet');
     final rows = workbook.tables.values.first!.rows;
     if (rows.length < 2) throw Exception('No student rows');
-    String spanText(TextSpan span) {
+    String spanText(xl.TextSpan span) {
       final ownText = span.text ?? '';
-      final childText = (span.children ?? const <TextSpan>[])
+      final childText = (span.children ?? const <xl.TextSpan>[])
           .map(spanText)
           .join();
       return '$ownText$childText';
