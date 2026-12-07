@@ -9,6 +9,7 @@ import '../models/exam.dart';
 import '../models/student.dart';
 import '../utils/dates.dart';
 import 'analytics.dart';
+import 'subject_analytics.dart';
 import 'store.dart';
 
 /// انگریزی PDF رپورٹس (بلٹ اِن فونٹ؛ نام انگریزی میں ہیں)
@@ -577,6 +578,145 @@ class PdfReports {
                   return null;
                 },
               ),
+      ],
+    ));
+    return Uint8List.fromList(await doc.save());
+  }
+
+  // ================== سبجیکٹ وائز حاضری ==================
+  static Future<Uint8List> subjectOverview(int y, int m, List<SubjMonth> list) async {
+    final st = Store.instance;
+    final doc = pw.Document();
+    final rows = <List<String>>[
+      for (final x in list)
+        [x.subject, Subjects.en(x.subject), '${x.sessions}', '${x.totalP}', '${x.totalA}', '${x.totalL}', '${f(x.avgPct)}%']
+    ];
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(28),
+      footer: _footer,
+      build: (ctx) => [
+        _banner('Subject-wise Attendance - ${D.monthEn(m)} $y',
+            '${st.className}  |  Session ${st.sv('session')}  |  Generated ${D.prettyEn(DateTime.now())}'),
+        _h('Subjects summary'),
+        _table(
+          ['Code', 'Subject', 'Periods held', 'Present', 'Absent', 'Leave', 'Att. %'],
+          rows,
+          widths: const {
+            0: pw.FixedColumnWidth(36),
+            1: pw.FlexColumnWidth(3),
+            2: pw.FixedColumnWidth(60),
+            3: pw.FixedColumnWidth(46),
+            4: pw.FixedColumnWidth(46),
+            5: pw.FixedColumnWidth(40),
+            6: pw.FixedColumnWidth(46),
+          },
+          colorOf: (r, c) => c == 6 ? (list[r].avgPct >= 75 ? _green : _red) : null,
+        ),
+      ],
+    ));
+    return Uint8List.fromList(await doc.save());
+  }
+
+  static Future<Uint8List> subjectAttendance(SubjMonth sm) async {
+    final st = Store.instance;
+    final alert = st.iv('alertPct').toDouble();
+    final doc = pw.Document();
+    final absent = sm.mostAbsent(10);
+    final present = sm.mostPresent(10);
+    final low = sm.below(alert);
+    final reg = <List<String>>[
+      for (final x in sm.stats)
+        [
+          '${x.s.roll}',
+          x.s.name,
+          x.s.father,
+          '${x.p}',
+          '${x.a}',
+          '${x.l}',
+          x.total == 0 ? '-' : '${f(x.pct)}%',
+          x.absent.join(', '),
+        ]
+    ];
+    final w6 = const <int, pw.TableColumnWidth>{
+      0: pw.FixedColumnWidth(22),
+      1: pw.FixedColumnWidth(32),
+      2: pw.FlexColumnWidth(3),
+      3: pw.FlexColumnWidth(3),
+      4: pw.FixedColumnWidth(40),
+      5: pw.FixedColumnWidth(44),
+    };
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(28),
+      footer: _footer,
+      build: (ctx) => [
+        _banner('Subject Attendance - ${Subjects.en(sm.subject)} - ${D.monthEn(sm.m)} ${sm.y}',
+            '${st.className}  |  Session ${st.sv('session')}  |  Generated ${D.prettyEn(DateTime.now())}'),
+        pw.SizedBox(height: 10),
+        pw.Row(children: [
+          _kpi('${sm.sessions}', 'Periods held', _indigo),
+          _kpi('${f(sm.avgPct)}%', 'Average attendance', _green),
+          _kpi('${sm.totalP}', 'Total present', _green),
+          _kpi('${sm.totalA}', 'Total absent', _red),
+          _kpi('${sm.totalL}', 'Total leave', _amber),
+        ]),
+        if (sm.ms.days.isNotEmpty) ...[
+          _h('Daily attendance (all periods of the day)'),
+          _dailyChart(sm.ms),
+        ],
+        _h('Most absent students (Top 10)'),
+        absent.isEmpty
+            ? pw.Text('No absences recorded.', style: const pw.TextStyle(fontSize: 9))
+            : _table(
+                ['#', 'Roll', 'Name', 'Father Name', 'Absent', 'Att. %'],
+                [
+                  for (var i = 0; i < absent.length; i++)
+                    ['${i + 1}', '${absent[i].s.roll}', absent[i].s.name, absent[i].s.father, '${absent[i].a}', '${f(absent[i].pct)}%']
+                ],
+                widths: w6,
+                colorOf: (r, c) => c == 4 ? _red : null,
+              ),
+        _h('Most regular students (Top 10)'),
+        present.isEmpty
+            ? pw.Text('No data.', style: const pw.TextStyle(fontSize: 9))
+            : _table(
+                ['#', 'Roll', 'Name', 'Father Name', 'Present', 'Att. %'],
+                [
+                  for (var i = 0; i < present.length; i++)
+                    ['${i + 1}', '${present[i].s.roll}', present[i].s.name, present[i].s.father, '${present[i].p}', '${f(present[i].pct)}%']
+                ],
+                widths: w6,
+                colorOf: (r, c) => c == 5 ? _green : null,
+              ),
+        if (low.isNotEmpty) ...[
+          _h('Attendance below ${f(alert)}% (${low.length} students)'),
+          _table(
+            ['#', 'Roll', 'Name', 'Father Name', 'Absent', 'Att. %'],
+            [
+              for (var i = 0; i < low.length; i++)
+                ['${i + 1}', '${low[i].s.roll}', low[i].s.name, low[i].s.father, '${low[i].a}', '${f(low[i].pct)}%']
+            ],
+            widths: w6,
+            colorOf: (r, c) => c == 5 ? _red : null,
+          ),
+        ],
+        _h('Full register - ${Subjects.en(sm.subject)}'),
+        _table(
+          ['Roll', 'Name', 'Father Name', 'P', 'A', 'L', '%', 'Absent (day/period)'],
+          reg,
+          widths: const {
+            0: pw.FixedColumnWidth(30),
+            1: pw.FlexColumnWidth(3),
+            2: pw.FlexColumnWidth(3),
+            3: pw.FixedColumnWidth(20),
+            4: pw.FixedColumnWidth(20),
+            5: pw.FixedColumnWidth(20),
+            6: pw.FixedColumnWidth(38),
+            7: pw.FlexColumnWidth(2.6),
+          },
+          colorOf: (r, c) => (c == 4 && reg[r][4] != '0') ? _red : null,
+        ),
       ],
     ));
     return Uint8List.fromList(await doc.save());
