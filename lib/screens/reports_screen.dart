@@ -12,6 +12,7 @@ import '../utils/dates.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/pdf_actions.dart';
+import '../widgets/subject_report_view.dart';
 import 'send_screen.dart';
 import 'student_detail_screen.dart';
 import 'test_detail_screen.dart';
@@ -92,7 +93,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             if (_tab != 3 && (_tab != 1 || !_allTime)) _monthBar(context),
             if (_tab == 0) ..._attendance(context)
             else if (_tab == 1) ..._results(context)
-            else if (_tab == 2) ..._subjectAttendanceReport(context)
+            else if (_tab == 2) SubjectReportView(year: _y, month: _m)
             else ..._feeReport(context),
           ]),
         );
